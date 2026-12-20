@@ -1,0 +1,11 @@
+# 빌드 결과
+src/bin/
+src/obj/
+src/launcher/
+dist/
+research/EventProbe/bin/
+research/EventProbe/obj/
+*.pdb
+
+# 조사 중에 찍은 화면 캡처와 기록(개인 화면이 담길 수 있어 올리지 않는다)
+research/out/
