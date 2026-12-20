@@ -50,12 +50,18 @@ namespace SkydiveWinCli
 
         public static bool TaskExists() { return TaskState() == 1; }
 
+        /// <summary>
+        /// schtasks에 /hresult를 주면 종료 코드가 오류 번호가 된다. "그런 작업 없음"은 이 값이고,
+        /// 접근 거부 같은 다른 실패는 다른 값이라 "없음"과 "모름"을 가를 수 있다.
+        /// </summary>
+        const int NotFound = unchecked((int)0x80070002);
+
         /// <summary>예약 작업 상태: 1 있음, 0 없음, -1 알 수 없음(조회가 시간 초과·실행 오류로 실패).</summary>
         static int TaskState()
         {
             string ignored;
-            int rc = RunSchtasks(new[] { "/query", "/tn", TaskName }, out ignored);
-            return rc == 0 ? 1 : rc == 1 ? 0 : -1;   // schtasks는 작업이 없으면 1로 끝난다
+            int rc = RunSchtasks(new[] { "/query", "/tn", TaskName, "/hresult" }, out ignored);
+            return rc == 0 ? 1 : rc == NotFound ? 0 : -1;
         }
 
         public static bool Installed { get { return File.Exists(InstalledExe) && File.Exists(InstalledLauncher) && TaskExists(); } }
@@ -73,8 +79,8 @@ namespace SkydiveWinCli
         static int TaskOwner()
         {
             string xml, err;
-            int rc = RunSchtasks(new[] { "/query", "/tn", TaskName, "/xml" }, out err, out xml);
-            if (rc == 1) return 0;
+            int rc = RunSchtasks(new[] { "/query", "/tn", TaskName, "/xml", "/hresult" }, out err, out xml);
+            if (rc == NotFound) return 0;
             if (rc != 0 || xml.IndexOf("<UserId>", StringComparison.OrdinalIgnoreCase) < 0) return -1;
             string sid; using (var me = WindowsIdentity.GetCurrent()) sid = me.User.Value;
             return xml.IndexOf("<UserId>" + sid + "</UserId>", StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 2;
@@ -314,8 +320,10 @@ namespace SkydiveWinCli
                 if (probe == null) return Result.Fail(ExitCodes.Error, "setup_failed", "This build does not contain the launcher, so it cannot do --setup. Nothing was changed. Rebuild with build.ps1.", false);
             bool hadTask = owner == 1;
             string warning = "";
+            bool madeDir = false;
             try
             {
+                madeDir = !Directory.Exists(InstallDir);
                 Directory.CreateDirectory(InstallDir);
                 if ((new DirectoryInfo(InstallDir).Attributes & FileAttributes.ReparsePoint) != 0)
                     return Result.Fail(ExitCodes.Error, "setup_failed", "The install folder is a link to another place. Remove it and run --setup again.", false);
@@ -413,6 +421,13 @@ namespace SkydiveWinCli
                             TryDelete(marker);
                             if (File.Exists(marker)) problems.Add(Path.GetFileName(marker) + " could not be deleted (delete it before the next --setup)");
                         }
+                        if (madeDir && problems.Count == 0)
+                        {
+                            // 처음 설치였으면 새로 만든 폴더도 치운다(임시 파일을 먼저 지워야 비어 있다).
+                            TryDelete(newExe); TryDelete(newLauncher);
+                            try { Directory.Delete(InstallDir); }
+                            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { problems.Add("the new folder could not be removed"); }
+                        }
                         return Result.Fail(ExitCodes.Error, "setup_failed", failure + (problems.Count == 0
                             ? " Everything was put back as it was."
                             : " Not everything could be put back in " + InstallDir + ": " + string.Join("; ", problems) + ". Run --setup again (it restores kept backups first) or --remove-setup to clean up."), false);
@@ -421,7 +436,13 @@ namespace SkydiveWinCli
                     TryDelete(marker);
                     if (File.Exists(marker))
                         warning = " Warning: " + Path.GetFileName(marker) + " in " + InstallDir + " could not be deleted; delete it before running --setup again, or the old version will be restored.";
-                    else { Discard(oldExe); Discard(oldLauncher); }
+                    else
+                    {
+                        Discard(oldExe); Discard(oldLauncher);
+                        string kept = Leftover(oldExe, oldLauncher);
+                        if (kept.Length > 0)
+                            warning = " Warning: old files are still in use and could not be cleaned up (" + kept + " in " + InstallDir + "); the next --setup will ask you to close whatever holds them.";
+                    }
                 }
                 finally
                 {

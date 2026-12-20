@@ -155,6 +155,10 @@ namespace SkydiveWinCli
                 return Result.Fail(ExitCodes.Unavailable, "title_store", "The Skydive task store could not be read, so a title reply is not possible. Use --panel.", true);
             List<Shot> before = title == null ? Overlay.Capture(pids) : new List<Shot>();
 
+            // 위에서 기록을 읽고 화면을 찍는 동안 사용자가 글을 쓰기 시작했을 수 있다. 글을 넣기 바로 직전에 한 번 더 본다.
+            // (확인과 넣기를 한 동작으로 묶을 방법은 없다. 이 두 줄 사이 몇 밀리초에 들어온 글자는 덮일 수 있고, 그 한계는 README에 적었다.)
+            if (Ui.Value(editor).Length > 0)
+                return Result.Fail(ExitCodes.Draft, "draft", "The Skydive composer has an unsent draft. Send or clear it first.", true);
             Ui.SetValue(editor, sent);
             Thread.Sleep(200);
             if (Norm(Ui.Value(editor)) != Norm(sent))

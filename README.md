@@ -134,7 +134,7 @@ The numbers differ from the macOS tool. Agents should read `kind` and `retryable
 ## Rules the tool follows
 
 - **It never resends on its own.** If `submitted` is `true` or there is no answer, check what actually happened before trying again.
-- **It never deletes your draft.** If the composer already has text, it stops with `draft`. It only clears text that is character-for-character what it typed itself.
+- **It never deletes your draft.** If the composer already has text, it stops with `draft`. It only clears text that is character-for-character what it typed itself. The composer is checked again right before the text is put in, but the check and the write cannot be made one atomic step: if you start typing into Skydive in the few milliseconds between them, those keystrokes can be overwritten. Do not type into the Skydive composer while a request is being sent.
 - **It never interrupts a running task.** It stops with `busy`.
 - **One request at a time.** Preparing and sending is serialized across processes; a second request that arrives during that moment gets `busy` and sends nothing.
 - The task store is opened read-only and only the `tasks` table is read. The encrypted conversation history (`history_items`) is neither read nor decrypted, and the app's internal pipe is not used.
