@@ -15,7 +15,7 @@ namespace SkydiveWinCli
         public string Format = "text";   // 답의 꼴: text | lines | json
         public bool Envelope;            // --json: 상태 봉투로 감싼다
         public bool Panel;               // --panel: 제목 답 대신 화면 말풍선을 글자 인식으로 읽는다
-        public bool Check, Stop, NoLaunch, KeepOpen, Help, Version;
+        public bool Check, Stop, NoLaunch, KeepOpen, FinishSetup, Help, Version;
         public bool Setup, RemoveSetup;  // UAC 없이 쓰게 해 주는 중개 도우미 설치·제거
         public bool Broker;              // 내부용: 예약 작업이 띄운 중개 도우미로 돈다
         public string RelayPipe;         // 내부용: 관리자 권한 도우미가 결과를 돌려줄 파이프 이름
@@ -110,39 +110,72 @@ namespace SkydiveWinCli
                 if (pids.Length == 0) return Result.Fail(ExitCodes.Unavailable, "unavailable", "Skydive did not start. Is the ChatGPT app installed and is Skydive enabled?", true);
             }
 
-            if (Ui.Find(pids, Ui.IdStop) != null)
-                return Result.Fail(ExitCodes.Busy, "busy", "Skydive is working on another task.", true);
-
-            var saved = Ui.Find(pids, Ui.IdSavedDraft);
-            if (saved != null && Ui.Name(saved).Trim().Length > 0)
-                return Result.Fail(ExitCodes.Draft, "draft", "The Skydive composer has an unsent draft. Send or clear it first.", true);
-
-            // 입력창 열기
-            AutomationElement editor = Ui.Find(pids, Ui.IdEditor);
-            if (editor == null)
+            AutomationElement editor = null;
+            for (int round = 0; ; round++)
             {
-                var rest = Ui.Find(pids, Ui.IdRest);
-                if (rest == null)
+                pids = Ui.SkydivePids();
+                if (Ui.Find(pids, Ui.IdStop) != null)
+                    return Result.Fail(ExitCodes.Busy, "busy", "Skydive is working on another task.", true);
+
+                var saved = Ui.Find(pids, Ui.IdSavedDraft);
+                if (saved != null && Ui.Name(saved).Trim().Length > 0)
+                    return Result.Fail(ExitCodes.Draft, "draft", "The Skydive composer has an unsent draft. Send or clear it first.", true);
+
+                // 설정 창이 떠 있으면(입력창이 함께 보이더라도) 보내지 않는다. --finish-setup을 준 경우에만 끝까지 넘기고, 처음부터 다시 살핀다.
+                Ui.SetupState setup = Ui.Setup(pids);
+                if (setup == Ui.SetupState.Unreadable)
+                    return Result.Fail(ExitCodes.Unavailable, "unavailable", Ui.UnreadableMessage, true);
+                if (setup == Ui.SetupState.Showing)
                 {
-                    if (o.NoLaunch) return Result.Fail(ExitCodes.Unavailable, "unavailable", "The Skydive composer is hidden (--no-launch).", true);
-                    if (!launched) Ui.Launch();
-                    var wait = Stopwatch.StartNew();
-                    while (wait.ElapsedMilliseconds < 20000 && sw.ElapsedMilliseconds < limitMs)
+                    if (!o.FinishSetup) return Result.Fail(ExitCodes.Unavailable, "unavailable", Ui.SetupMessage, true);
+                    if (round >= 2) return Result.Fail(ExitCodes.Unavailable, "unavailable", "Skydive's setup window keeps coming back. Finish the setup in Skydive yourself, then send again. Nothing was sent.", true);
+                    string why;
+                    if (!Ui.FinishSetup(Ui.SkydivePids, Math.Min(90000, limitMs - sw.ElapsedMilliseconds), out why))
+                        return Result.Fail(ExitCodes.Unavailable, "unavailable", why, true);
+                    continue;
+                }
+
+                // 입력창 열기
+                bool setupAppeared = false;
+                editor = Ui.Find(pids, Ui.IdEditor);
+                if (editor == null)
+                {
+                    var rest = Ui.Find(pids, Ui.IdRest);
+                    if (rest == null)
                     {
-                        pids = Ui.SkydivePids();
-                        if ((editor = Ui.Find(pids, Ui.IdEditor)) != null) break;
-                        if ((rest = Ui.Find(pids, Ui.IdRest)) != null) break;
-                        Thread.Sleep(200);
+                        if (o.NoLaunch) return Result.Fail(ExitCodes.Unavailable, "unavailable", "The Skydive composer is hidden (--no-launch).", true);
+                        if (!launched) { Ui.Launch(); launched = true; }
+                        var wait = Stopwatch.StartNew();
+                        while (wait.ElapsedMilliseconds < 20000 && sw.ElapsedMilliseconds < limitMs)
+                        {
+                            pids = Ui.SkydivePids();
+                            // 새로 뜬 Skydive는 입력창 대신 설정 창을 띄운다. 그러면 위로 돌아가 거기서 다룬다.
+                            IntPtr setupWindow;
+                            if (Ui.Setup(pids, out setupWindow) == Ui.SetupState.Showing) { setupAppeared = true; break; }
+                            if ((editor = Ui.Find(pids, Ui.IdEditor)) != null) break;
+                            if ((rest = Ui.Find(pids, Ui.IdRest)) != null) break;
+                            Thread.Sleep(200);
+                        }
+                    }
+                    if (!setupAppeared && editor == null && rest != null)
+                    {
+                        Ui.Invoke(rest);
+                        editor = Ui.WaitFor(Ui.SkydivePids, Ui.IdEditor, (int)Math.Max(0, Math.Min(6000, limitMs - sw.ElapsedMilliseconds)));
                     }
                 }
-                if (editor == null && rest != null)
+                // 입력창을 여는 사이에 설정 창이 떴으면 다시 처음부터.
+                Ui.SetupState after = setupAppeared ? Ui.SetupState.Showing : Ui.Setup(Ui.SkydivePids());
+                if (after == Ui.SetupState.Unreadable)
+                    return Result.Fail(ExitCodes.Unavailable, "unavailable", Ui.UnreadableMessage, true);
+                if (after == Ui.SetupState.Showing)
                 {
-                    Ui.Invoke(rest);
-                    editor = Ui.WaitFor(Ui.SkydivePids, Ui.IdEditor, (int)Math.Max(0, Math.Min(6000, limitMs - sw.ElapsedMilliseconds)));
+                    if (round >= 3) return Result.Fail(ExitCodes.Unavailable, "unavailable", Ui.SetupMessage, true);
+                    continue;
                 }
+                if (editor == null)
+                    return Result.Fail(ExitCodes.Unavailable, "unavailable", "Could not open the Skydive composer. It may be showing a notice.", true);
+                break;
             }
-            if (editor == null)
-                return Result.Fail(ExitCodes.Unavailable, "unavailable", "Could not open the Skydive composer. It may be showing setup or a notice.", true);
             pids = Ui.SkydivePids();
 
             if (Ui.Value(editor).Length > 0)

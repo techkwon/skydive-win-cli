@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>skydive-win-cli</AssemblyName>
     <RootNamespace>SkydiveWinCli</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

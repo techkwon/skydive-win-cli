@@ -33,6 +33,7 @@ Options:
   --title           Accepted for compatibility; title replies are the default
   --keep-open       Send with Ctrl+Enter so Skydive reopens its composer when the task completes
   --no-launch       Fail if Skydive is not running or its composer is hidden, instead of launching it
+  --finish-setup    If a freshly started Skydive shows its setup window, click through it (no voice, tutorial skipped)
   --no-activate     Accepted for compatibility; focus always returns to the window you were using
   --check           Report whether Skydive can be driven from this PC (no task is sent)
   --stop            Press Skydive's Stop button if a task is running
@@ -112,6 +113,7 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 Skydive unavailable, 4 busy, 5 unsent draf
             if (o.Panel) a.Add("--panel");
             if (o.NoLaunch) a.Add("--no-launch");
             if (o.KeepOpen) a.Add("--keep-open");
+            if (o.FinishSetup) a.Add("--finish-setup");
             a.Add("--"); a.Add(o.Prompt);
             return a;
         }
@@ -177,6 +179,7 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 Skydive unavailable, 4 busy, 5 unsent draf
                     case "--broker": o.Broker = true; break;
                     case "--no-launch": o.NoLaunch = true; break;
                     case "--keep-open": o.KeepOpen = true; break;
+                    case "--finish-setup": o.FinishSetup = true; break;
                     case "--no-activate": break;
                     case "--format":
                         o.Format = Next(args, ref i, a);

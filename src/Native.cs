@@ -18,6 +18,22 @@ namespace SkydiveWinCli
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+        /// <summary>창을 맨 앞으로 가져온다. 윈도우는 뒤에서 도는 프로그램의 요청을 자주 거절하므로, 지금 맨 앞 창의 입력 줄에 잠깐 붙어서 요청한다.</summary>
+        public static bool BringToFront(IntPtr hwnd)
+        {
+            if (GetForegroundWindow() == hwnd) return true;
+            IntPtr fg = GetForegroundWindow();
+            uint me = GetCurrentThreadId(), other = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out uint _);
+            bool attached = other != 0 && other != me && AttachThreadInput(me, other, true);
+            try { BringWindowToTop(hwnd); SetForegroundWindow(hwnd); }
+            finally { if (attached) AttachThreadInput(me, other, false); }
+            for (int i = 0; i < 10 && GetForegroundWindow() != hwnd; i++) System.Threading.Thread.Sleep(50);
+            return GetForegroundWindow() == hwnd;
+        }
         [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
         [StructLayout(LayoutKind.Sequential)]
@@ -53,6 +69,20 @@ namespace SkydiveWinCli
         /// Enter(또는 Ctrl+Enter)를 누른다. 돌려주는 값은 실제로 들어간 입력 수(0이면 아무것도 안 들어감).
         /// 일부만 들어갔으면 눌린 채 남은 키가 없도록 키 떼기를 한 번 더 보낸다.
         /// </summary>
+        /// <summary>Ctrl+Shift+Space(Skydive 기본 단축키)를 누른다. 들어간 키 입력 수를 돌려준다(6이면 모두 들어감).</summary>
+        public static int PressCtrlShiftSpace()
+        {
+            const ushort VK_SHIFT = 0x10, VK_SPACE = 0x20;
+            var arr = new[] { Key(VK_CONTROL, false), Key(VK_SHIFT, false), Key(VK_SPACE, false), Key(VK_SPACE, true), Key(VK_SHIFT, true), Key(VK_CONTROL, true) };
+            int sent = (int)SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
+            if (sent > 0 && sent < arr.Length)
+            {
+                var ups = new[] { Key(VK_SPACE, true), Key(VK_SHIFT, true), Key(VK_CONTROL, true) };
+                SendInput((uint)ups.Length, ups, Marshal.SizeOf(typeof(INPUT)));
+            }
+            return sent;
+        }
+
         public static int PressEnter(bool withCtrl, out int expected)
         {
             var list = new List<INPUT>();

@@ -24,14 +24,19 @@ namespace SkydiveWinCli
             if (elevated && running)
             {
                 busy = Ui.Find(pids, Ui.IdStop) != null;
-                if (Ui.Find(pids, Ui.IdEditor) != null) composer = "open";
+                // 설정 창이 떠 있으면 입력창이 함께 보이더라도 보낼 수 없는 상태다.
+                Ui.SetupState setup = Ui.Setup(pids);
+                if (setup == Ui.SetupState.Showing) composer = "setup";
+                else if (setup == Ui.SetupState.Unreadable) composer = "unknown";
+                else if (Ui.Find(pids, Ui.IdEditor) != null) composer = "open";
                 else if (Ui.Find(pids, Ui.IdRest) != null) composer = "collapsed";
                 else composer = "hidden";
             }
 
             var problems = new List<string>();
             if (!installed) problems.Add("The ChatGPT app package (OpenAI.Codex) was not found for this user.");
-            if (!running) problems.Add("Skydive is not running. It will be started from its Start menu entry when a task is sent.");
+            if (!running) problems.Add("Skydive is not running. It will be started from its Start menu entry when a task is sent; a freshly started Skydive first shows its setup window; finish it yourself or send with --finish-setup.");
+            if (composer == "setup") problems.Add("Skydive is showing its setup window (\"Set Up Skydive\"). Finish it in Skydive before sending a task, or send with --finish-setup.");
             if (db == null || lastTask < 0) problems.Add("The Skydive task store was not found, so title replies are unavailable. With --panel a finished task is then reported as unconfirmed.");
             if (ocr.Length == 0) problems.Add("No Windows OCR language is installed; --panel cannot read answers (title replies do not need OCR).");
             bool uacFree = Broker.Ready;

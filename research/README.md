@@ -148,3 +148,19 @@ Skydive는 이 PC에 있고 UI 구조도 자동화하기 좋게 되어 있지만
 - 고친 것: 글을 넣기 바로 직전에 입력창을 한 번 더 확인(그래도 남는 몇 밀리초의 경합은 README에 한계로 적음), `schtasks … /hresult`로 "작업 없음"(0x80070002)과 그 밖의 조회 실패를 구분, 성공한 설치가 옛 파일을 못 치우면 경고, 처음 설치가 실패하면 새로 만든 폴더도 치움
 - 확인(실제): 없는 작업 조회의 종료 코드 -2147024894, `--remove-setup`(폴더 없어짐, 점검 `uac_free:false`) → `--setup`(파일 2개, `uac_free:true`) → 질문 `144`, 동시 2개 중 하나만 전송(`71`)·하나는 `busy`
 - 재현하지 않은 것: 확인과 넣기 사이에 사람이 글자를 치는 경합, 접근 거부로 조회가 실패하는 경우
+
+## 0.3.1 — Skydive가 꺼져 있을 때 (2026-12-21)
+
+사용자가 "꺼져 있으면 안 되더라"고 알려 줘서 재현함(`research\e2e-cold.ps1`, 관리자).
+
+- 재현: Skydive 프로세스를 끈 뒤 보내기 → 프로세스는 다시 뜨지만 24초 뒤 `unavailable`(종료 3) "Could not open the Skydive composer", 한 번 더 보내도 같음. `--no-launch`는 기대대로 바로 종료 3
+- 원인: 새로 뜬 Skydive가 입력창 대신 **"Set Up Skydive" 창**(제목 `Welcome to Skydive`, 요소 id `Heading`·`Message`·`PageScroll`·`Next`("Continue"))을 띄움. `TaskText`도 `Rest`도 없음. 다시 뜬 Skydive의 부모 프로세스는 ChatGPT.exe였음. 시작 메뉴 항목을 다시 실행해도 이 창이 떠 있는 동안에는 입력창이 안 나옴
+- 끌 때마다 다시 뜸(프로세스를 세 번 껐고 세 번 다 설정 창이 뜸). 프로세스를 강제로 끄지 않고 평소처럼 종료했을 때도 그런지는 확인하지 못함
+- 설정 창의 쪽(요소 id): ① `Heading` "Welcome to Skydive" / `Next` "Continue" ② "Skydive works with Windows" — `CaptureStatus` "Screen Recording allowed", `Sharing`(화면을 OpenAI로 보낸다는 안내), `Next` "Continue" ③ `ShortcutHeading` "Press Ctrl + Shift + Space to start Skydive" — **다음 단추가 없고 단축키를 눌러야 넘어감**(이때 입력창 `TaskText`가 열림) ④ `VoiceInstruction`(마이크를 켜면 소리를 OpenAI로 보냄) / `Next` "Continue without voice" ⑤ 연습 과제(가짜 영수증·경비 양식, `Suggestion`) / `Next` "Skip" ⑥ "Stopping Skydive" / `Next` "Continue" ⑦ "Skydive is ready" / `Next` "Done". 모든 쪽에 `PageScroll`
+- 고친 것(0.3.1): 설정 창(한 최상위 창 안에 `PageScroll`이 있고 `TaskText`·`Rest`는 없음)이 떠 있으면 **입력창이 함께 보이더라도** 보내지 않고 `unavailable` "Skydive is showing its setup window …". `--check`의 `composer`도 설정 창을 먼저 봐서 `"setup"`. 새 옵션 `--finish-setup`(기본 꺼짐: 화면 공유 안내를 대신 넘기는 일이라): 요소 조합이 아는 쪽과 맞을 때만, 쪽마다 한 번씩 `Next`를 누르고 ③에서는 설정 창을 맨 앞에 둔 뒤 Ctrl+Shift+Space를 한 번 누름. 누른 뒤 쪽이 바뀔 때까지(최대 10초) 기다리고 안 바뀌면 다시 누르지 않고 멈춤. 모르는 쪽·체크박스·선택 단추·목록·다른 단축키면 멈춤. 창 핸들이 더는 안 보일 때만 끝난 것으로 봄. 끝낸 뒤에는 작업 중·초안 검사부터 다시 함
+- 확인(실제, 한 단계 전 빌드): UAC 없는 경로(도우미 경유) — 끈 상태에서 옵션 없이 → 5.7초 뒤 `unavailable`, 점검 `"composer":"setup"` / `--no-launch --finish-setup` → 답 `44` / 이어서 보통 보내기 답 `42`. 관리자(`e2e-cold.ps1`) — 옵션 없이 안내 / `--finish-setup` 답 `42`·`33` / 손으로 ①②③까지만 넘겨 입력창과 설정 창이 함께 보이는 상태 → 옵션 없이는 0.3초 만에 `unavailable`·점검 `setup`, `--finish-setup`은 ④부터 이어서 끝내고 답 `9`
+- 그다음 빌드(코덱스 재검토 반영)의 `e2e-cold.ps1`에서 실패 둘: ① 설정 창을 맨 앞으로 못 가져와 단축키 쪽에서 멈춤(안 누르고 멈춤) → `Native.BringToFront`(맨 앞 창의 입력 줄에 잠깐 붙어서 요청)로 고침 ② 바로 다음 회차에서 설정은 끝냈는데 Enter 뒤 멈춤 단추만 보이고 작업 기록에 작업이 안 생겨 120초 뒤 `timeout`(submitted:true, task_id 없음). **②는 원인을 찾지 못함**
+- 확인(실제, 최종 빌드): 끄고 `--finish-setup` 세 번 → 답 `101`·`102`·`103`(26~28초). ②와 같은 조건(설정을 단축키 쪽까지만 넘긴 채 끄고 다시)으로 두 번 → 답 `201`·`202`. ②는 재현되지 않음
+- 그 뒤 코덱스 지적 반영(누르기 직전 전부 재확인, 못 읽은 상태 누적, 사라진 요소 null 처리)마다 다시 확인: `e2e-cold.ps1` 전부 통과(안내 / 답 `42` 19.6초 / 답 `33` 26.4초 / 중간 상태 답 `9`), 끄고 `--finish-setup` 답 `55`. 맨 마지막 한 줄(Back 요소 null 확인) 뒤에는 보통 보내기(답 `42`)와 `unit-title.ps1`만 다시 돌림
+- 확인 못 한 것: 프로세스를 강제로 끄지 않고 평소처럼 종료·재부팅한 뒤에도 설정 창이 뜨는지, 화면 녹화 권한이 없는 PC의 ② 쪽 모습, 영어가 아닌 표시 언어(단추 글이 달라 `--finish-setup`은 멈출 것), 단축키를 바꾼 경우, ②번 실패의 원인
+- 코덱스 검토 7회(감지 1회, `--finish-setup` 6회). 마지막 판정 "공개 가능". 반영한 것: 단추·단축키를 쪽마다 한 번만 누르고 전환을 기다림, 누른 뒤 결과가 불확실해도 다시 안 누름, 설정 창이 있으면 입력창이 보여도 안 보냄, 아는 쪽(요소 구성+영어 단추 글)만 다룸, 창이 닫힌 것만 완료로 봄, 단축키는 실행당 한 번·글 정확히 일치·누르기 직전 전부 재확인, 창을 못 읽으면 "없음"으로 치지 않고 멈춤, `--no-launch`와 함께 쓰기, 기한 안에서만 기다림. 남긴 한계(README에 적음): 키 입력 직전 몇 ms 경합, 아는 쪽과 똑같이 생긴 바뀐 쪽은 못 가림

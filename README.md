@@ -25,6 +25,7 @@ skydive-win-cli --format json "Read the visible departures board. Return an arra
 
 - Windows 10/11 x64 with .NET Framework 4.8 (included in Windows)
 - The ChatGPT desktop app, with an account that has Skydive and has finished Skydive's first-run setup
+- **Skydive should already be running with its setup finished.** If it is not running, the tool starts it — but every time Skydive is started it first opens its "Set Up Skydive" window (welcome, screen-sharing notice, "press the shortcut", voice, a practice task, how to stop) instead of the composer. While that window is open the tool sends nothing, even if the composer is visible next to it: it stops with `unavailable` ("Skydive is showing its setup window…"). Either finish the setup yourself, or pass `--finish-setup`. `--check --json` shows this state as `"composer":"setup"` (only when elevated or after `--setup`; otherwise `composer` is `"unknown"`)
 - An account that can approve administrator prompts
 
 ## Install
@@ -63,6 +64,7 @@ skydive-win-cli --remove-setup         undo --setup
 | `--timeout <sec>` | Total time allowed, including getting the composer ready (default 180). If it runs out before sending, nothing is sent; after sending, the tool stops waiting but the task keeps running. Confirming that Skydive received the request can take up to 15 more seconds, and reading the title after the task finishes up to about 3 more |
 | `--keep-open` | Submit with Ctrl+Enter, which asks Skydive to reopen its composer afterwards |
 | `--no-launch` | Fail if Skydive is not running or its composer is hidden, instead of launching it from the Start menu. A composer that is merely collapsed to the pill is still opened |
+| `--finish-setup` | If Skydive shows its setup window, click through it and then send. It only acts on the pages it knows (recognised by their elements and by the English label of their next button), once each: it presses that page's own next button (Continue / Continue without voice / Skip / Done), and on the shortcut page it brings the setup window to the front and presses Ctrl+Shift+Space once. After each press it waits for the page to change and never presses again. It does not turn on voice, skips the practice task, and stops without sending on an unknown page, a page with a choice (checkbox, radio button, list) or a different shortcut. **This continues past Skydive's screen-sharing notice on your behalf**, so use it only if you have read that notice before. Adds about 10–20 seconds |
 | `--panel` | Do not ask for a title reply; read the on-screen answer bubble with OCR. **Unreliable** (see [Limits](#limits)) |
 | `--title`, `--no-activate` | Accepted for compatibility with the macOS tool. Title replies are the default, and focus always returns to the window you were using |
 | `--version`, `--help` | |
@@ -120,7 +122,7 @@ Know what you are enabling:
 | 0 | success |
 | 1 | other error, including "finished but the answer could not be confirmed" |
 | 2 | bad arguments |
-| 3 | Skydive not found, composer could not be opened, or task store unreadable |
+| 3 | Skydive not found, composer could not be opened (for example Skydive is showing its setup window), or task store unreadable (`unavailable`, `title_store`); nothing was sent |
 | 4 | another task is running (`busy`); nothing was sent |
 | 5 | the composer holds an unsent draft (`draft`); it is left untouched |
 | 6 | timed out; the task may still be running |
@@ -155,6 +157,9 @@ Simple questions took about 5 to 7 seconds.
 - An answer ending in `...` or `…` is treated as truncated and reported as `title_unconfirmed` (same rule as the macOS tool). A `lines` item containing a control character is `invalid_response`.
 - A task the user stopped is also recorded as `done`. It has no title reply, so the result is `title_unconfirmed`.
 - Skydive decides how much fits in a title. About 3.7 KB (a 150-line list) came back intact here; longer answers were not tested. The macOS project measured about 6 KB.
+- `--finish-setup` presses a real key combination (Ctrl+Shift+Space). The tool checks the page and puts the setup window in front first, but a key press is system-wide: if the screen changes in the few milliseconds between that check and the press, it could reach another program.
+- The setup pages were mapped on one Skydive build (ChatGPT app 26.1215). `--finish-setup` only recognises those pages with English button labels; on anything else it is meant to stop and tell you to finish by hand, but it cannot recognise a changed page that looks exactly like a known one.
+- In testing, one `--finish-setup` run out of about fifteen finished the setup and pressed Enter, but no task ever appeared in Skydive's task store; it ended as `timeout` with `"submitted":true`. The cause was not found and it did not happen again. As with any `timeout`, check Skydive before sending again.
 - With `--keep-open`, the composer still stayed collapsed after a title-reply task. The next request worked normally.
 - `--format json` does not reject duplicate keys (the macOS tool does). Treat the value as untrusted data and validate its fields, types, and counts.
 - If there are several Skydive profiles (task-store folders), the most recently written one is used.
